@@ -48,6 +48,7 @@
 ```bash
 git clone https://github.com/hanyuchengap90/Meowmo.git
 cd Meowmo
+chmod +x build.sh
 ./build.sh            # 编译、安装到 ~/Applications 并启动
 ```
 
