@@ -1,0 +1,15 @@
+build/
+.build/
+*.app
+*.zip
+.DS_Store
+xcuserdata/
+*.xcodeproj/
+.swiftpm/
+
+# 本地 AI 协作文件，不公开
+AGENTS.md
+CLAUDE.md
+MEMORY.md
+
+_to_delete/
