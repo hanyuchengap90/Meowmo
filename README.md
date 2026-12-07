@@ -15,9 +15,7 @@
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-yellow">
 </p>
 
-<!-- 截图：把截图放到 docs/ 后取消注释
-<p align="center"><img src="docs/screenshot-preview.png" width="360"> <img src="docs/screenshot-editor.png" width="420"></p>
--->
+<p align="center"><img src="docs/screenshot-preview.png" width="360" alt="Meowmo 浮窗截图"></p>
 
 ## 功能
 
@@ -48,7 +46,6 @@
 ```bash
 git clone https://github.com/hanyuchengap90/Meowmo.git
 cd Meowmo
-chmod +x build.sh
 ./build.sh            # 编译、安装到 ~/Applications 并启动
 ```
 
