@@ -90,51 +90,84 @@ struct CatBadge: View {
     }
 }
 
-/// 提醒时间选择行：选好后点 ✓ 才生效
+/// 提醒时间选择：上面一排快捷选项（点一下就设好），下面自定义时间 + ✓
 struct DuePickerRow: View {
     let draft: Date
     let hasExisting: Bool
     let onDraft: (Date) -> Void
+    let onPick: (Date) -> Void          // 快捷选项：直接生效
     let onConfirm: () -> Void
     let onCancel: () -> Void
     let onRemove: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "alarm").font(.system(size: 11)).foregroundColor(Theme.deep)
-            DatePicker("", selection: Binding(get: { draft }, set: { onDraft($0) }),
-                       displayedComponents: [.date, .hourAndMinute])
-                .labelsHidden()
-                .datePickerStyle(CompactDatePickerStyle())
-                .fixedSize()
-            Button(action: onConfirm) {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 10, weight: .heavy))
-                    .foregroundColor(.white)
-                    .frame(width: 22, height: 22)
-                    .background(Circle().fill(Theme.accent))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                ForEach(Fmt.presets()) { p in
+                    Button(action: { onPick(p.date) }) {
+                        Text(p.title)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(Theme.deep)
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(Capsule().fill(Theme.accent.opacity(0.18)))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                    .help(Fmt.due(p.date))
+                }
+                Spacer(minLength: 0)
             }
-            .buttonStyle(PlainButtonStyle())
-            .help("确定")
-            Button(action: onCancel) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundColor(Theme.muted)
-                    .frame(width: 22, height: 22)
-                    .background(Circle().fill(Theme.accent.opacity(0.15)))
+            HStack(spacing: 8) {
+                Text("自定义").font(.system(size: 11)).foregroundColor(Theme.muted)
+                DatePicker("", selection: Binding(get: { draft }, set: { onDraft($0) }),
+                           displayedComponents: [.date, .hourAndMinute])
+                    .labelsHidden()
+                    .datePickerStyle(CompactDatePickerStyle())
+                    .fixedSize()
+                Button(action: onConfirm) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .heavy))
+                        .foregroundColor(.white)
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(Theme.accent))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(PlainButtonStyle())
+                .help("确定")
+                Button(action: onCancel) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundColor(Theme.muted)
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(Theme.accent.opacity(0.15)))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(PlainButtonStyle())
+                .help("取消")
+                Spacer(minLength: 0)
             }
-            .buttonStyle(PlainButtonStyle())
-            .help("取消")
             if hasExisting {
                 Button(action: onRemove) {
                     Text("移除提醒").font(.system(size: 11)).foregroundColor(Theme.overdue)
                 }
                 .buttonStyle(PlainButtonStyle())
             }
-            Spacer(minLength: 0)
         }
-        .padding(.vertical, 6).padding(.horizontal, 8)
+        .padding(8)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.accent.opacity(0.10)))
+    }
+}
+
+/// 勾选圆圈：点击区域放大到 28pt，并用高优先级手势立即响应
+struct CheckButton: View {
+    let done: Bool
+    let action: () -> Void
+    var body: some View {
+        CheckCircle(done: done)
+            .frame(width: 28, height: 28)
+            .contentShape(Rectangle())
+            .highPriorityGesture(TapGesture().onEnded { action() })
+            .help(done ? "标记为未完成" : "标记为完成")
     }
 }
 
@@ -146,6 +179,7 @@ struct InlineField: NSViewRepresentable {
     var bold = false
     var color: NSColor = Theme.nsInk
     var autoFocus = false
+    var clearOnCommit = false            // 回车后立刻清空（用于「添加待办」输入框，防止重复提交）
     let onChange: (String) -> Void
     var onCommit: () -> Void = {}
     var onEnd: () -> Void = {}
@@ -192,6 +226,11 @@ struct InlineField: NSViewRepresentable {
         func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
             if sel == #selector(NSResponder.insertNewline(_:)) {
                 parent.onCommit()
+                if parent.clearOnCommit {
+                    textView.string = ""
+                    (control as? NSTextField)?.stringValue = ""
+                    parent.onChange("")
+                }
                 return true
             }
             if sel == #selector(NSResponder.cancelOperation(_:)) {

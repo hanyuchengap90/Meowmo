@@ -22,6 +22,8 @@ final class PanelUI: ObservableObject {
     @Published var editingGroup: UUID? = nil    // 正在改名的分组
     @Published var chainAdd = false             // 回车后是否在下面接着新建
 
+    var lastSubmit: (String, Date)? = nil       // 防重复提交
+
     @Published var dueItem: UUID? = nil         // 正在设置提醒的待办
     @Published var dueDraft = Date()
 
@@ -43,6 +45,7 @@ final class PreviewPanel: NSPanel {
 final class PanelMover {
     weak var panel: NSWindow?
     var onEnd: ((_ resized: Bool) -> Void)?
+    var onReset: (() -> Void)?                  // 一键复原
     static let minSize = NSSize(width: 300, height: 320)
 
     private var startMouse: NSPoint?
@@ -107,8 +110,10 @@ struct PanelView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.bottom, 4)
+                    .padding(.trailing, 14)   // 给滚动条留位置，避免盖住 ⏰ / ✕
                 }
                 .frame(maxHeight: .infinity)
+                .padding(.trailing, -8)       // 滚动条贴近卡片右边缘，内容区不被压窄太多
                 quickAdd
                 footer
             }
@@ -133,6 +138,16 @@ struct PanelView: View {
             }
             Spacer()
             CountPill(n: store.undoneCount)
+            Button(action: { mover.onReset?() }) {
+                Image(systemName: "arrow.counterclockwise")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(Theme.muted)
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(Theme.accent.opacity(0.12)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(PlainButtonStyle())
+            .help("一键复原：回到小猫下方，恢复默认大小")
             Button(action: { withAnimation(Theme.pop) { store.pinned.toggle() } }) {
                 Image(systemName: store.pinned ? "pin.fill" : "pin")
                     .font(.system(size: 12, weight: .semibold))
@@ -251,12 +266,10 @@ struct PanelView: View {
         let showTools = hovered && !renaming
         return VStack(alignment: .leading, spacing: 4) {
             DropLine(show: ui.dropTarget == key)
-            HStack(alignment: .top, spacing: 10) {
-                Button(action: { withAnimation(Theme.pop) { store.toggle(item.id) } }) {
-                    CheckCircle(done: item.done)
-                }
-                .buttonStyle(PlainButtonStyle())
-                .padding(.top, 1)
+            HStack(alignment: .top, spacing: 6) {
+                CheckButton(done: item.done) { withAnimation(Theme.pop) { store.toggle(item.id) } }
+                    .padding(.top, -5)
+                    .padding(.leading, -5)
 
                 VStack(alignment: .leading, spacing: 3) {
                     if renaming {
@@ -270,6 +283,8 @@ struct PanelView: View {
                             .strikethrough(item.done, color: Theme.muted)
                             .foregroundColor(item.done ? Theme.muted : Theme.ink)
                             .fixedSize(horizontal: false, vertical: true)
+                            .onTapGesture(count: 2) { ui.chainAdd = false; ui.editingItem = item.id }
+                            .help("双击改名")
                     }
                     if let d = item.due, ui.dueItem != item.id {
                         Button(action: { openDue(item) }) { DueLabel(due: d, done: item.done) }
@@ -293,14 +308,13 @@ struct PanelView: View {
 
             if ui.dueItem == item.id {
                 DuePickerRow(draft: ui.dueDraft, hasExisting: item.due != nil,
-                             onDraft: { ui.dueDraft = $0 },
+                             onDraft: { ui.dueDraft = $0 }, onPick: pickDue,
                              onConfirm: confirmDue, onCancel: cancelDue, onRemove: removeDue)
-                    .padding(.leading, 30)
+                    .padding(.leading, 8)
                     .transition(.opacity)
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { ui.chainAdd = false; ui.editingItem = item.id }
         .onHover { inside in
             withAnimation(.easeOut(duration: 0.12)) {
                 if inside { ui.hovered = item.id } else if ui.hovered == item.id { ui.hovered = nil }
@@ -337,11 +351,9 @@ struct PanelView: View {
                     .foregroundColor(.white)
                     .frame(width: 20, height: 20)
                     .background(Circle().fill(Theme.accent))
-                TextField("添加待办，回车确认", text: Binding(get: { ui.newItem }, set: { ui.newItem = $0 }),
-                          onCommit: submit)
-                    .textFieldStyle(PlainTextFieldStyle())
-                    .font(.system(size: 13))
-                    .foregroundColor(Theme.ink)
+                InlineField(text: ui.newItem, placeholder: "添加待办，回车确认", clearOnCommit: true,
+                            onChange: { ui.newItem = $0 }, onCommit: submit)
+                    .frame(maxWidth: .infinity)
                 Button(action: openQuickDue) {
                     Image(systemName: ui.newDue == nil ? "alarm" : "alarm.fill")
                         .foregroundColor(ui.newDue == nil ? Theme.muted : Theme.accent)
@@ -361,7 +373,7 @@ struct PanelView: View {
             }
             if ui.dueItem == PanelUI.quickAddID {
                 DuePickerRow(draft: ui.dueDraft, hasExisting: ui.newDue != nil,
-                             onDraft: { ui.dueDraft = $0 },
+                             onDraft: { ui.dueDraft = $0 }, onPick: pickDue,
                              onConfirm: confirmDue, onCancel: cancelDue, onRemove: removeDue)
                     .transition(.opacity)
             } else if let d = ui.newDue {
@@ -456,6 +468,12 @@ struct PanelView: View {
         }
     }
 
+    /// 快捷选项：点一下直接设好并收起
+    func pickDue(_ date: Date) {
+        ui.dueDraft = date
+        confirmDue()
+    }
+
     func cancelDue() {
         withAnimation(Theme.soft) { ui.dueItem = nil }
     }
@@ -474,6 +492,8 @@ struct PanelView: View {
     func submit() {
         let s = ui.newItem.trimmingCharacters(in: .whitespaces)
         guard !s.isEmpty else { return }
+        if let (last, at) = ui.lastSubmit, last == s, Date().timeIntervalSince(at) < 1 { return }
+        ui.lastSubmit = (s, Date())
         withAnimation(Theme.soft) {
             store.addItem(s, to: ui.targetGroup, due: ui.newDue)
             ui.newDue = nil

@@ -59,6 +59,30 @@ enum Fmt {
         return f("yyyy年M月d日 HH:mm").string(from: d)
     }
 
+    /// 提醒快捷选项
+    static func presets() -> [DuePreset] {
+        let cal = Calendar.current
+        let now = Date()
+        func minute(_ d: Date) -> Date {
+            cal.date(from: cal.dateComponents([.year, .month, .day, .hour, .minute], from: d)) ?? d
+        }
+        func at(days: Int, hour: Int) -> Date {
+            let d = cal.date(byAdding: .day, value: days, to: now) ?? now
+            return cal.date(bySettingHour: hour, minute: 0, second: 0, of: d) ?? d
+        }
+        var r = [
+            DuePreset(title: "30分钟后", date: minute(now.addingTimeInterval(30 * 60))),
+            DuePreset(title: "1小时后", date: minute(now.addingTimeInterval(60 * 60))),
+        ]
+        if cal.component(.hour, from: now) < 19 {
+            r.append(DuePreset(title: "今晚8点", date: at(days: 0, hour: 20)))
+        } else {
+            r.append(DuePreset(title: "明晚8点", date: at(days: 1, hour: 20)))
+        }
+        r.append(DuePreset(title: "明早9点", date: at(days: 1, hour: 9)))
+        return r
+    }
+
     /// 默认提醒时间：下一个整点
     static func defaultDue() -> Date {
         let cal = Calendar.current
@@ -66,4 +90,10 @@ enum Fmt {
         let c = cal.dateComponents([.year, .month, .day, .hour], from: next)
         return cal.date(from: c) ?? next
     }
+}
+
+struct DuePreset: Identifiable {
+    let title: String
+    let date: Date
+    var id: String { title }
 }

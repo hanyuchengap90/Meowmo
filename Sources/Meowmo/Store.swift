@@ -184,7 +184,7 @@ final class Store: ObservableObject {
         if let a = after, let ai = g.items.firstIndex(where: { $0.id == a }) {
             g.items.insert(item, at: ai + 1)
         } else {
-            g.items.append(item)
+            g.items.insert(item, at: 0)
         }
         g.collapsed = false
         groups[gi] = g

@@ -87,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.acceptsMouseMovedEvents = true
 
         mover.panel = panel
+        mover.onReset = { [weak self] in self?.resetPanel() }
         mover.onEnd = { [weak self] resized in
             guard let self = self else { return }
             if !resized { self.detached = true }
@@ -157,19 +158,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshStatus()
         store.objectWillChange.send()          // 刷新「已过期」等时间相关显示
 
-        let anchor = bw.convertToScreen(b.convert(b.bounds, to: nil))
-        let screen = bw.screen ?? NSScreen.main
-        let vf = screen?.visibleFrame ?? .zero
         var f = savedFrame ?? NSRect(origin: .zero, size: Self.defaultSize)
-        f.size.width = max(f.width, PanelMover.minSize.width)
-        f.size.height = min(max(f.height, PanelMover.minSize.height), vf.height - 8)
-
         let onScreen = NSScreen.screens.contains { $0.visibleFrame.intersects(f) }
         if !(detached && onScreen) {
-            // 贴在小猫下方
-            var x = anchor.midX - f.width / 2
-            x = min(max(x, vf.minX + 2), vf.maxX - f.width - 2)
-            f.origin = NSPoint(x: x, y: anchor.minY - f.height - 2)
+            f = anchoredFrame(size: f.size, statusButton: b, in: bw)
         }
         panel.setFrame(f, display: true)
         panel.level = store.pinned ? .floating : .popUpMenu
@@ -183,6 +175,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) { self.ui.visible = true }
         }
         if !store.pinned { installMonitor() }
+    }
+
+    /// 贴在小猫正下方的位置
+    func anchoredFrame(size: NSSize, statusButton b: NSStatusBarButton, in bw: NSWindow) -> NSRect {
+        let anchor = bw.convertToScreen(b.convert(b.bounds, to: nil))
+        let vf = (bw.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+        let w = max(size.width, PanelMover.minSize.width)
+        let h = min(max(size.height, PanelMover.minSize.height), vf.height - 8)
+        var x = anchor.midX - w / 2
+        x = min(max(x, vf.minX + 2), vf.maxX - w - 2)
+        return NSRect(x: x, y: anchor.minY - h - 2, width: w, height: h)
+    }
+
+    /// 一键复原：回到小猫下方 + 默认大小
+    func resetPanel() {
+        detached = false
+        savedFrame = nil
+        guard let b = statusItem.button, let bw = b.window else { return }
+        let f = anchoredFrame(size: Self.defaultSize, statusButton: b, in: bw)
+        panel.setFrame(f, display: true, animate: true)
     }
 
     /// force=false 时，固定状态下不关闭（用于点击外部）
